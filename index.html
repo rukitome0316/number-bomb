@@ -1,0 +1,464 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>数字爆弾</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;800&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --danger:0; /* 0..1 : how close we are to the bomb */
+    --text:#fff7ef; --sub:#d9c2b8; --accent:#ffb703; --accent-dark:#c77d00;
+    --panel:rgba(255,255,255,.08); --panel2:rgba(255,255,255,.15); --red:#ff4d4d;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none}
+  html,body{margin:0;min-height:100%}
+  body{color:var(--text);font-family:"M PLUS Rounded 1c","Hiragino Maru Gothic ProN","Hiragino Kaku Gothic ProN",system-ui,sans-serif;
+    background:#1a1024;display:flex;justify-content:center;overflow-x:hidden;position:relative}
+  /* background that turns red as danger grows */
+  .bg{position:fixed;inset:0;z-index:0;pointer-events:none;
+    background:radial-gradient(ellipse at 50% 30%,
+      color-mix(in srgb,#3b1e5c calc((1 - var(--danger))*100%),#8a0f1c),
+      color-mix(in srgb,#140c22 calc((1 - var(--danger))*100%),#2a0508) 70%);
+    transition:background 1s}
+  .bg::after{content:"";position:absolute;inset:0;background:radial-gradient(circle at 50% 40%,rgba(255,40,40,.35),transparent 60%);
+    opacity:0;animation:none}
+  body.pulse .bg::after{animation:redPulse var(--beat,1s) ease-in-out infinite}
+  @keyframes redPulse{0%,100%{opacity:0}15%{opacity:calc(var(--danger)*.9)}30%{opacity:0}45%{opacity:calc(var(--danger)*.6)}}
+  .wrap{width:min(100%,460px);padding:10px 16px 16px;position:relative;z-index:1}
+  h1{text-align:center;margin:10px 0 4px;font-size:32px;font-weight:800;letter-spacing:1px;
+    text-shadow:0 3px 0 #b3261e,0 6px 14px rgba(0,0,0,.4)}
+  h1 span{color:var(--accent)}
+  .tag{text-align:center;color:var(--sub);font-size:13px;margin-bottom:14px}
+  .card{background:var(--panel);border:1px solid rgba(255,255,255,.12);border-radius:18px;padding:14px 16px;margin-bottom:12px}
+  .card h2{margin:0 0 10px;font-size:15px}
+  .row{display:flex;gap:8px;margin-bottom:8px}
+  input[type=text]{flex:1;padding:11px 14px;border-radius:12px;border:none;font-size:16px;font-family:inherit;background:#fff;color:#2a1620;user-select:text}
+  button{font-family:inherit;cursor:pointer;border:none;border-radius:14px;font-size:16px;font-weight:800;padding:13px 16px;color:var(--text)}
+  .btn{background:var(--accent);color:#3b2400;width:100%;box-shadow:0 4px 0 var(--accent-dark);transition:transform .08s,box-shadow .08s}
+  .btn:active{transform:translateY(3px);box-shadow:0 1px 0 var(--accent-dark)}
+  .btn.sub{background:var(--panel2);color:var(--text);box-shadow:0 4px 0 rgba(0,0,0,.3)}
+  .del{background:var(--panel2);padding:0 14px}
+  .seg{display:flex;gap:6px;flex-wrap:wrap}
+  .seg button{flex:1;min-width:64px;padding:10px 6px;font-size:14px;background:var(--panel2);border:2px solid transparent}
+  .seg button.on{background:var(--accent);color:#3b2400}
+  .opt{margin-top:12px}
+  .opt .lbl{font-size:13px;color:var(--sub);margin-bottom:6px}
+  .rules{margin:0;padding-left:18px;font-size:13px;color:var(--sub);line-height:1.7}
+  .rules b{color:var(--text)}
+  .hidden{display:none!important}
+  .screen-in{animation:screenIn .45s cubic-bezier(.2,.8,.3,1) both}
+  .screen-out{animation:screenOut .25s ease-in both}
+  @keyframes screenIn{from{opacity:0;transform:translateY(24px) scale(.97)}}
+  @keyframes screenOut{to{opacity:0;transform:translateY(-16px) scale(.97)}}
+
+  /* ===== game ===== */
+  .turn{text-align:center;padding:8px 12px;border-radius:18px;background:var(--panel);border:1px solid rgba(255,255,255,.12)}
+  .turn .name{font-size:24px;font-weight:800;color:var(--accent)}
+  .turn .info{font-size:13px;color:var(--sub);min-height:18px}
+  .turn.anim{animation:turnIn .5s cubic-bezier(.3,1.4,.5,1)}
+  @keyframes turnIn{0%{transform:rotateX(90deg);opacity:0}100%{transform:none;opacity:1}}
+  .timer{height:6px;border-radius:3px;background:rgba(255,255,255,.12);margin:6px 0 0;overflow:hidden}
+  .timer i{display:block;height:100%;width:100%;background:linear-gradient(90deg,#ffd43b,#ff4d4d);transform-origin:left;transition:transform .1s linear}
+
+  .stage{position:relative;display:flex;align-items:center;justify-content:center;height:170px;margin:4px 0}
+  #bomb{width:150px;height:170px;overflow:visible}
+  #bombBody{transform-origin:75px 110px}
+  body.pulse #bombBody{animation:wobble var(--beat,1s) ease-in-out infinite}
+  @keyframes wobble{0%,100%{transform:scale(1)}15%{transform:scale(calc(1 + var(--danger)*.08)) rotate(calc(var(--danger)*-3deg))}30%{transform:scale(1)}45%{transform:scale(calc(1 + var(--danger)*.05)) rotate(calc(var(--danger)*3deg))}}
+  #spark{animation:spark .12s infinite alternate}
+  @keyframes spark{to{transform:scale(1.35) rotate(25deg);opacity:.8}}
+  .say{position:absolute;right:4%;top:12px;background:#fff;color:#2a1620;font-weight:800;font-size:18px;padding:8px 14px;border-radius:16px;
+    opacity:0;transform:scale(.5);transition:.25s cubic-bezier(.3,1.6,.5,1);box-shadow:0 6px 16px rgba(0,0,0,.35)}
+  .say::after{content:"";position:absolute;left:-8px;bottom:10px;border:8px solid transparent;border-right-color:#fff;border-left:0}
+  .say.show{opacity:1;transform:scale(1)}
+  .say.up{color:#1c7ed6}.say.down{color:#e8590c}
+
+  .range{text-align:center;margin-top:2px}
+  .range .nums{font-size:46px;font-weight:800;letter-spacing:1px;line-height:1.1}
+  .range .nums small{font-size:22px;color:var(--sub);margin:0 8px;font-weight:500}
+  .range .left{font-size:13px;color:var(--sub)}
+  .range .left b{color:#fff;font-size:16px}
+  .bar{position:relative;height:14px;border-radius:7px;background:rgba(255,255,255,.1);margin:8px 2px 0;overflow:hidden}
+  .bar i{position:absolute;top:0;bottom:0;border-radius:7px;background:linear-gradient(90deg,#ffd43b,#ff6b6b);transition:left .6s cubic-bezier(.3,1.3,.5,1),width .6s cubic-bezier(.3,1.3,.5,1)}
+  .hist{display:flex;flex-wrap:wrap;gap:4px;justify-content:center;margin-top:8px;min-height:22px}
+  .hist span{font-size:12px;padding:2px 8px;border-radius:999px;background:var(--panel2);animation:pop .3s cubic-bezier(.3,1.6,.5,1)}
+  .hist span.up{background:rgba(28,126,214,.45)}.hist span.down{background:rgba(232,89,12,.45)}
+  @keyframes pop{from{transform:scale(0)}}
+
+  .entry{display:flex;align-items:center;gap:8px;margin-top:10px}
+  .display{flex:1;height:54px;border-radius:14px;background:rgba(0,0,0,.35);border:2px solid rgba(255,255,255,.18);
+    display:flex;align-items:center;justify-content:center;font-size:34px;font-weight:800;letter-spacing:2px}
+  .display.err{animation:shakeX .35s;border-color:var(--red)}
+  @keyframes shakeX{25%{transform:translateX(-8px)}75%{transform:translateX(8px)}}
+  .display .ph{color:rgba(255,255,255,.3);font-size:18px;letter-spacing:0;font-weight:500}
+  .pass{height:54px;padding:0 12px;font-size:13px;background:var(--panel2);line-height:1.2;box-shadow:0 3px 0 rgba(0,0,0,.3)}
+  .pass:disabled{opacity:.35}
+  .pad{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px}
+  .pad button{height:52px;font-size:24px;background:var(--panel2);box-shadow:0 4px 0 rgba(0,0,0,.35);transition:transform .06s,box-shadow .06s}
+  .pad button:active{transform:translateY(3px);box-shadow:0 1px 0 rgba(0,0,0,.35)}
+  .pad .go{background:var(--red);box-shadow:0 4px 0 #8a1c1c;font-size:18px}
+  .pad .go:active{box-shadow:0 1px 0 #8a1c1c}
+  .pad .bs{font-size:20px}
+  .quit{margin-top:12px}
+
+  /* explosion */
+  .boom{position:fixed;inset:0;z-index:40;pointer-events:none;display:flex;align-items:center;justify-content:center}
+  .boom .flash{position:absolute;inset:0;background:#fff;animation:flash .7s ease-out forwards}
+  @keyframes flash{0%{opacity:1}100%{opacity:0}}
+  .boom .fire{position:absolute;width:40px;height:40px;border-radius:50%;
+    background:radial-gradient(circle,#fff 0 10%,#ffe066 25%,#ff922b 45%,#e03131 65%,rgba(80,0,0,0) 72%);
+    animation:fire .9s cubic-bezier(.1,.8,.3,1) forwards}
+  @keyframes fire{0%{transform:scale(.2);opacity:1}70%{opacity:1}100%{transform:scale(28);opacity:0}}
+  .boom .txt{position:relative;font-size:84px;font-weight:800;color:#ffe066;letter-spacing:4px;
+    text-shadow:0 0 0 #000,4px 4px 0 #e03131,8px 8px 0 #5c0a0a,0 0 40px #ff922b;animation:boomTxt 1.4s cubic-bezier(.2,1.6,.4,1) forwards}
+  @keyframes boomTxt{0%{transform:scale(0) rotate(-20deg)}30%{transform:scale(1.25) rotate(6deg)}60%{transform:scale(1) rotate(-3deg)}85%{opacity:1}100%{transform:scale(1.1);opacity:0}}
+  .debris{position:absolute;width:14px;height:14px;border-radius:3px;animation:debris 1.2s cubic-bezier(.1,.7,.3,1) forwards}
+  @keyframes debris{to{transform:translate(var(--dx),var(--dy)) rotate(var(--rt)) scale(.3);opacity:0}}
+  body.shake .wrap{animation:bigShake .6s}
+  @keyframes bigShake{10%{transform:translate(-14px,8px) rotate(-2deg)}20%{transform:translate(12px,-10px) rotate(2deg)}30%{transform:translate(-10px,6px)}40%{transform:translate(8px,-6px)}50%{transform:translate(-6px,4px)}60%{transform:translate(4px,-2px)}100%{transform:none}}
+
+  /* toast & modal */
+  .toast{position:fixed;left:50%;top:38%;transform:translate(-50%,-50%) scale(.6);opacity:0;pointer-events:none;background:var(--c,#333);color:#fff;
+    padding:16px 26px;border-radius:20px;font-size:24px;font-weight:800;text-align:center;box-shadow:0 10px 30px rgba(0,0,0,.5);transition:.2s;z-index:20;max-width:90vw}
+  .toast.show{opacity:1;transform:translate(-50%,-50%) scale(1)}
+  .toast small{display:block;font-size:14px;font-weight:500;margin-top:4px}
+  .modal{position:fixed;inset:0;background:rgba(10,4,12,.72);display:flex;align-items:center;justify-content:center;z-index:50;padding:16px;animation:fadeIn .2s both}
+  @keyframes fadeIn{from{opacity:0}}
+  .modal .box{background:#2b1834;border:1px solid rgba(255,255,255,.15);border-radius:20px;padding:20px;width:min(100%,380px);text-align:center;
+    animation:boxIn .4s cubic-bezier(.3,1.5,.5,1) both}
+  @keyframes boxIn{from{transform:scale(.7) translateY(20px);opacity:0}}
+  .modal h3{margin:0 0 6px;font-size:24px}
+  .modal p{color:var(--sub);margin:0 0 12px}
+  .bombnum{font-size:56px;font-weight:800;color:#ffe066;text-shadow:3px 3px 0 #e03131;line-height:1;margin:4px 0 10px}
+  .rank{text-align:left;margin:0 0 14px;padding:0;list-style:none}
+  .rank li{display:flex;justify-content:space-between;padding:7px 12px;border-radius:10px;background:var(--panel);margin-bottom:4px}
+  .rank li.top{background:var(--red)}
+</style>
+</head>
+<body>
+<div class="bg"></div>
+<div class="wrap">
+
+  <!-- ===== Setup ===== -->
+  <section id="setup">
+    <h1>💣 数字<span>爆弾</span></h1>
+    <div class="tag">爆弾の数字を言った人の負け！ 範囲はどんどん狭くなる…</div>
+    <div class="card">
+      <h2>プレイヤー（2〜10人）</h2>
+      <div id="nameList"></div>
+      <button class="btn sub" id="addBtn">＋ プレイヤーを追加</button>
+    </div>
+    <div class="card">
+      <h2>設定</h2>
+      <div class="opt">
+        <div class="lbl">数字の範囲</div>
+        <div class="seg" id="segMax">
+          <button data-v="50">1〜50</button><button data-v="100" class="on">1〜100</button><button data-v="200">1〜200</button>
+        </div>
+      </div>
+      <div class="opt">
+        <div class="lbl">制限時間（時間切れで負け）</div>
+        <div class="seg" id="segTime">
+          <button data-v="0" class="on">なし</button><button data-v="15">15秒</button><button data-v="10">10秒</button><button data-v="5">5秒</button>
+        </div>
+      </div>
+      <div class="opt">
+        <div class="lbl">パス（1人1ゲームにつき）</div>
+        <div class="seg" id="segPass">
+          <button data-v="0">なし</button><button data-v="1" class="on">1回</button><button data-v="2">2回</button>
+        </div>
+      </div>
+    </div>
+    <div class="card">
+      <h2>あそびかた</h2>
+      <ul class="rules">
+        <li>順番に範囲内の数字を1つ入力</li>
+        <li>爆弾より小さければ<b>「もっと上」</b>、大きければ<b>「もっと下」</b>で範囲が狭まる</li>
+        <li>爆弾の数字を言ったら<b>ドカン！</b>その人の負け</li>
+        <li>パスを使うと、数字を言わずに次の人へ回せる</li>
+      </ul>
+    </div>
+    <button class="btn" id="startBtn">スタート！</button>
+  </section>
+
+  <!-- ===== Game ===== -->
+  <section id="game" class="hidden">
+    <div class="turn" id="turnCard" style="perspective:600px">
+      <div class="name" id="turnName">-</div>
+      <div class="info" id="turnInfo"></div>
+      <div class="timer hidden" id="timer"><i id="timerBar"></i></div>
+    </div>
+
+    <div class="stage">
+      <svg id="bomb" viewBox="0 0 150 170" aria-hidden="true">
+        <defs>
+          <radialGradient id="bombG" cx=".35" cy=".3" r=".75"><stop offset="0" stop-color="#5a5a6e"/><stop offset=".55" stop-color="#22222c"/><stop offset="1" stop-color="#0b0b10"/></radialGradient>
+        </defs>
+        <g id="bombBody">
+          <path id="fuse" d="M95 52 C110 30 92 16 112 4" fill="none" stroke="#c9a56b" stroke-width="5" stroke-linecap="round" pathLength="100"/>
+          <rect x="80" y="44" width="26" height="18" rx="4" fill="#3a3a48" transform="rotate(35 93 53)"/>
+          <circle cx="75" cy="110" r="52" fill="url(#bombG)"/>
+          <ellipse cx="56" cy="88" rx="14" ry="9" fill="#fff" opacity=".22" transform="rotate(-35 56 88)"/>
+          <g id="spark" style="transform-box:fill-box;transform-origin:center">
+            <circle id="sparkDot" cx="112" cy="4" r="7" fill="#ffd43b"/>
+            <path id="sparkStar" d="M112 -8 L115 1 L124 4 L115 7 L112 16 L109 7 L100 4 L109 1Z" fill="#ff922b"/>
+          </g>
+        </g>
+      </svg>
+      <div class="say" id="say"></div>
+    </div>
+
+    <div class="range">
+      <div class="nums"><span id="lo">1</span><small>〜</small><span id="hi">100</span></div>
+      <div class="left">のこり <b id="leftCount">100</b> 個</div>
+      <div class="bar"><i id="barFill"></i></div>
+      <div class="hist" id="hist"></div>
+    </div>
+
+    <div class="entry">
+      <div class="display" id="display"><span class="ph">数字を入力</span></div>
+      <button class="pass" id="passBtn">パス<br><span id="passLeft"></span></button>
+    </div>
+    <div class="pad" id="pad">
+      <button>1</button><button>2</button><button>3</button>
+      <button>4</button><button>5</button><button>6</button>
+      <button>7</button><button>8</button><button>9</button>
+      <button class="bs" data-k="bs">⌫</button><button>0</button><button class="go" data-k="go">決定！</button>
+    </div>
+    <div class="quit"><button class="btn sub" id="quitBtn">メンバー変更</button></div>
+  </section>
+</div>
+
+<div class="toast" id="toast"></div>
+<div class="modal hidden" id="modal"><div class="box" id="modalBox"></div></div>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const S = { players:[], losses:{}, max:100, time:0, passes:1,
+              cur:0, lo:1, hi:100, bomb:0, input:"", over:false, passLeft:{}, timerId:null, deadline:0 };
+
+  /* ---------- Sound ---------- */
+  let ac;
+  function audio(){ if(!ac) ac=new (window.AudioContext||window.webkitAudioContext)(); if(ac.state==="suspended") ac.resume(); return ac; }
+  function tone(f,d,type="sine",v=.2,f2){
+    try{ const a=audio(),o=a.createOscillator(),g=a.createGain(); o.type=type; o.frequency.value=f;
+      if(f2) o.frequency.exponentialRampToValueAtTime(f2,a.currentTime+d);
+      g.gain.value=v; g.gain.exponentialRampToValueAtTime(.001,a.currentTime+d); o.connect(g).connect(a.destination); o.start(); o.stop(a.currentTime+d); }catch(e){}
+  }
+  function noise(d,v,lp){
+    try{ const a=audio(),len=a.sampleRate*d,buf=a.createBuffer(1,len,a.sampleRate),c=buf.getChannelData(0);
+      for(let i=0;i<len;i++) c[i]=(Math.random()*2-1)*Math.pow(1-i/len,2);
+      const s=a.createBufferSource(),g=a.createGain(),f=a.createBiquadFilter(); f.type="lowpass"; f.frequency.value=lp||1200;
+      g.gain.value=v; s.buffer=buf; s.connect(f).connect(g).connect(a.destination); s.start(); }catch(e){}
+  }
+  const sfx={
+    key:()=>tone(700,.05,"triangle",.12),
+    up:()=>{tone(520,.1,"sine",.2); setTimeout(()=>tone(780,.14,"sine",.2),90);},
+    down:()=>{tone(780,.1,"sine",.2); setTimeout(()=>tone(520,.14,"sine",.2),90);},
+    err:()=>tone(160,.2,"square",.15),
+    beat:()=>{tone(70,.12,"sine",.5); setTimeout(()=>tone(60,.12,"sine",.35),150);},
+    boom:()=>{noise(1.6,1.2,900); tone(90,1.2,"sawtooth",.4,30); tone(55,1.5,"sine",.6,25);},
+    tick:()=>tone(1200,.03,"square",.06)
+  };
+
+  /* ---------- Setup ---------- */
+  function addNameRow(v=""){
+    const list=$("nameList"); if(list.children.length>=10) return;
+    const row=document.createElement("div"); row.className="row";
+    const inp=document.createElement("input"); inp.type="text"; inp.maxLength=10; inp.placeholder="プレイヤー"+(list.children.length+1); inp.value=v;
+    const del=document.createElement("button"); del.className="del"; del.textContent="×";
+    del.onclick=()=>{ if(list.children.length>2) row.remove(); };
+    row.append(inp,del); list.append(row);
+  }
+  for(let i=0;i<4;i++) addNameRow();
+  $("addBtn").onclick=()=>addNameRow();
+  function seg(id,key){ $(id).querySelectorAll("button").forEach(b=>b.onclick=()=>{
+    $(id).querySelectorAll("button").forEach(x=>x.classList.toggle("on",x===b)); S[key]=+b.dataset.v; }); }
+  seg("segMax","max"); seg("segTime","time"); seg("segPass","passes");
+
+  $("startBtn").onclick=()=>{
+    const names=[...$("nameList").querySelectorAll("input")].map(i=>i.value.trim()||i.placeholder);
+    const uniq=[]; names.forEach(n=>{ let x=n,k=2; while(uniq.includes(x)) x=n+k++; uniq.push(x); });
+    S.players=uniq; S.losses={}; uniq.forEach(n=>S.losses[n]=0);
+    audio();
+    newRound(Math.floor(Math.random()*uniq.length));
+    switchScreen("setup","game");
+  };
+  $("quitBtn").onclick=()=>{ stopTimer(); closeModal(); setDanger(0); switchScreen("game","setup"); };
+  function switchScreen(from,to){
+    const a=$(from),b=$(to); a.classList.add("screen-out");
+    setTimeout(()=>{ a.classList.add("hidden"); a.classList.remove("screen-out");
+      b.classList.remove("hidden","screen-in"); void b.offsetWidth; b.classList.add("screen-in"); window.scrollTo({top:0}); },230);
+  }
+
+  /* ---------- Round ---------- */
+  function newRound(start){
+    S.lo=1; S.hi=S.max; S.bomb=1+Math.floor(Math.random()*S.max);
+    S.cur=start; S.input=""; S.over=false;
+    S.passLeft={}; S.players.forEach(p=>S.passLeft[p]=S.passes);
+    $("hist").innerHTML=""; $("say").className="say";
+    updateRange(); updateTurn(true); renderInput();
+  }
+
+  function updateRange(){
+    $("lo").textContent=S.lo; $("hi").textContent=S.hi;
+    const left=S.hi-S.lo+1; $("leftCount").textContent=left;
+    const bar=$("barFill"); bar.style.left=((S.lo-1)/S.max*100)+"%"; bar.style.width=(left/S.max*100)+"%";
+    // danger: 0 at full range → 1 when only a couple of numbers remain
+    const d=Math.max(0,Math.min(1,1-Math.log(left)/Math.log(S.max)));
+    setDanger(d);
+    // fuse shortens
+    const f=$("fuse"); f.style.strokeDasharray="100"; f.style.strokeDashoffset=String(Math.round(d*70));
+    // move spark to fuse tip
+    const pt=f.getPointAtLength(f.getTotalLength()*(1-d*.7));
+    $("spark").setAttribute("transform","translate("+(pt.x-112)+","+(pt.y-4)+")");
+  }
+
+  let beatTimer=null;
+  function setDanger(d){
+    document.documentElement.style.setProperty("--danger",d.toFixed(3));
+    const beat=Math.max(.35,1.2-d*.85);
+    document.documentElement.style.setProperty("--beat",beat+"s");
+    document.body.classList.toggle("pulse", d>.25 && !S.over);
+    clearInterval(beatTimer);
+    if(d>.45 && !S.over && !$("game").classList.contains("hidden")) beatTimer=setInterval(()=>{ if(!S.over) sfx.beat(); }, beat*1000);
+  }
+
+  function updateTurn(fresh){
+    const p=S.players[S.cur];
+    $("turnName").textContent=p+" の番";
+    const left=S.hi-S.lo+1;
+    $("turnInfo").textContent= left===1 ? "のこり1つ…それが爆弾！" : left<=3 ? "かなり危険…！" : S.lo+"〜"+S.hi+" の中から1つ";
+    const card=$("turnCard"); card.classList.remove("anim"); void card.offsetWidth; card.classList.add("anim");
+    const pl=S.passLeft[p]||0;
+    $("passBtn").disabled = pl<=0 || S.passes===0;
+    $("passBtn").classList.toggle("hidden", S.passes===0);
+    $("passLeft").textContent="のこり"+pl;
+    S.input=""; renderInput();
+    startTimer();
+  }
+
+  /* ---------- Timer ---------- */
+  function startTimer(){
+    stopTimer();
+    $("timer").classList.toggle("hidden", !S.time);
+    if(!S.time) return;
+    S.deadline=performance.now()+S.time*1000;
+    let lastSec=S.time;
+    const tick=()=>{
+      const rem=S.deadline-performance.now();
+      $("timerBar").style.transform="scaleX("+Math.max(0,rem/(S.time*1000))+")";
+      const sec=Math.ceil(rem/1000);
+      if(sec<lastSec && sec<=3 && sec>0){ sfx.tick(); } lastSec=sec;
+      if(rem<=0){ stopTimer(); explode("時間切れ！"); return; }
+      S.timerId=requestAnimationFrame(tick);
+    };
+    S.timerId=requestAnimationFrame(tick);
+  }
+  function stopTimer(){ if(S.timerId) cancelAnimationFrame(S.timerId); S.timerId=null; }
+
+  /* ---------- Input ---------- */
+  function renderInput(){
+    $("display").innerHTML = S.input ? S.input : "<span class='ph'>数字を入力</span>";
+  }
+  $("pad").querySelectorAll("button").forEach(b=>b.onclick=()=>{
+    if(S.over || !$("modal").classList.contains("hidden")) return;
+    const k=b.dataset.k;
+    if(k==="bs"){ S.input=S.input.slice(0,-1); sfx.key(); }
+    else if(k==="go"){ submit(); return; }
+    else{ if(S.input.length>=String(S.max).length) return; S.input=(S.input+b.textContent).replace(/^0+/,""); sfx.key(); }
+    renderInput();
+  });
+
+  function bad(msg){
+    sfx.err(); const d=$("display"); d.classList.remove("err"); void d.offsetWidth; d.classList.add("err");
+    toast(msg,"","#c92a2a");
+  }
+
+  function submit(){
+    if(!S.input){ bad("数字を入れてね"); return; }
+    const n=+S.input;
+    if(n<S.lo || n>S.hi){ bad(S.lo+"〜"+S.hi+" の中から！"); S.input=""; renderInput(); return; }
+    stopTimer();
+    if(n===S.bomb){ explode(); return; }
+    const up = n<S.bomb;
+    if(up) S.lo=n+1; else S.hi=n-1;
+    addHist(n, up);
+    say(up?"もっと上！⬆":"もっと下！⬇", up?"up":"down");
+    (up?sfx.up:sfx.down)();
+    updateRange();
+    S.cur=(S.cur+1)%S.players.length;
+    updateTurn();
+  }
+
+  $("passBtn").onclick=()=>{
+    if(S.over || !$("modal").classList.contains("hidden")) return;
+    const p=S.players[S.cur];
+    if(!(S.passLeft[p]>0)) return;
+    S.passLeft[p]--; stopTimer();
+    toast("パス！", p+" さんは次の人へ回した", "#7048e8");
+    addHistText("パス");
+    S.cur=(S.cur+1)%S.players.length;
+    updateTurn();
+  };
+
+  function addHist(n,up){
+    const s=document.createElement("span"); s.className=up?"up":"down"; s.textContent=n+(up?"↑":"↓");
+    const h=$("hist"); h.append(s); while(h.children.length>10) h.firstChild.remove();
+  }
+  function addHistText(t){ const s=document.createElement("span"); s.textContent=t; const h=$("hist"); h.append(s); while(h.children.length>10) h.firstChild.remove(); }
+  let sayTimer;
+  function say(t,cls){ const e=$("say"); e.textContent=t; e.className="say show "+cls; clearTimeout(sayTimer); sayTimer=setTimeout(()=>e.classList.remove("show"),1400); }
+
+  /* ---------- Explosion ---------- */
+  function explode(reason){
+    S.over=true; clearInterval(beatTimer); document.body.classList.remove("pulse"); stopTimer();
+    const loser=S.players[S.cur]; S.losses[loser]++;
+    sfx.boom(); if(navigator.vibrate) try{navigator.vibrate([200,80,300]);}catch(e){}
+    const boom=document.createElement("div"); boom.className="boom";
+    boom.innerHTML="<div class='flash'></div><div class='fire'></div><div class='txt'>BOOM!</div>";
+    const cols=["#ffe066","#ff922b","#e03131","#343a40","#fff"];
+    for(let i=0;i<40;i++){
+      const d=document.createElement("div"); d.className="debris";
+      const a=Math.random()*Math.PI*2, dist=150+Math.random()*350;
+      d.style.background=cols[i%cols.length];
+      d.style.setProperty("--dx",Math.cos(a)*dist+"px"); d.style.setProperty("--dy",Math.sin(a)*dist+"px");
+      d.style.setProperty("--rt",(Math.random()*900-450)+"deg");
+      boom.append(d);
+    }
+    document.body.append(boom);
+    document.body.classList.remove("shake"); void document.body.offsetWidth; document.body.classList.add("shake");
+    setTimeout(()=>boom.remove(),1600);
+    setTimeout(()=>showResult(loser, reason),1300);
+  }
+
+  function showResult(loser, reason){
+    const sorted=[...S.players].sort((a,b)=>S.losses[b]-S.losses[a]);
+    const max=S.losses[sorted[0]];
+    const box=$("modalBox");
+    box.innerHTML="<h3>💥 "+(reason?esc(reason):"ドカーン！")+"</h3>"+
+      "<p>爆弾の数字は</p><div class='bombnum'>"+S.bomb+"</div>"+
+      "<p><b style='color:var(--accent);font-size:20px'>"+esc(loser)+"</b> さんの負け！</p>"+
+      "<ul class='rank'>"+sorted.map(p=>"<li class='"+(S.losses[p]===max&&max>0?"top":"")+"'><span>"+esc(p)+"</span><span>"+S.losses[p]+" 回</span></li>").join("")+"</ul>";
+    const again=document.createElement("button"); again.className="btn"; again.textContent="もう一回（負けた人からスタート）";
+    again.onclick=()=>{ closeModal(); newRound(S.players.indexOf(loser)); };
+    const back=document.createElement("button"); back.className="btn sub"; back.style.marginTop="10px"; back.textContent="メンバー変更";
+    back.onclick=()=>$("quitBtn").click();
+    box.append(again,back); openModal();
+  }
+
+  /* ---------- helpers ---------- */
+  let toastTimer;
+  function toast(t,sub,c){ const e=$("toast"); e.style.setProperty("--c",c); e.innerHTML=esc(t)+(sub?"<small>"+esc(sub)+"</small>":"");
+    e.classList.add("show"); clearTimeout(toastTimer); toastTimer=setTimeout(()=>e.classList.remove("show"),1300); }
+  function openModal(){ $("modal").classList.remove("hidden"); }
+  function closeModal(){ $("modal").classList.add("hidden"); }
+  function esc(s){ return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+})();
+</script>
+</body>
+</html>
